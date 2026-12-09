@@ -22,6 +22,21 @@ jobs:
         run: |
           tag="web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" site.tar.gz --target "$GITHUB_SHA" --title "Scholia ${GITHUB_SHA:0:7}" --notes "Validated public website. No authoring sources or editorial records."
+      - name: Upload verified archive to Beijing
+        env:
+          HOST: ${{ vars.WEB_DEPLOY_HOST }}
+          KEY: ${{ secrets.WEB_DEPLOY_KEY }}
+          HOST_KEYS: ${{ secrets.WEB_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$KEY" > "$d/key"
+          printf '%s\n' "$HOST_KEYS" > "$d/known"
+          tag="web-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          digest=$(sha256sum site.tar.gz | cut -d' ' -f1)
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known" -o IdentitiesOnly=yes -i "$d/key" -p 2222 "scholia-web@$HOST" "deploy $tag $digest" < site.tar.gz
       - name: Verify production activation
         run: |
           python3 - <<'PYVERIFY'
@@ -36,5 +51,5 @@ jobs:
                       break
               except Exception as e: print(type(e).__name__)
               time.sleep(5)
-          else: raise SystemExit('Server did not activate release; inspect scholia-web-pull.service')
+          else: raise SystemExit('Server did not activate release; inspect SSH upload and receiver logs')
           PYVERIFY
